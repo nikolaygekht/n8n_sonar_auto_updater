@@ -20,29 +20,25 @@ and acts on the reported status:
 | `UP` | nothing — already healthy | ℹ️ no migration needed |
 | anything else / unreachable | nothing | ❓ unexpected status |
 
-```
- trigger (webhook / manual)
-      │
-      ▼
- ┌─────────┐   ┌──────────────┐   ┌───────────────┐
- │ Config  │──▶│ Check Status │──▶│ Status Router │
- └─────────┘   └──────────────┘   └───────┬───────┘
-                                           │
-        ┌──────────────────────────────────┼───────────────────────────┐
-        ▼ DB_MIGRATION_NEEDED               ▼ UP                         ▼ other
-   ⚠️ Slack alert                      ℹ️ Slack "no migration"      ❓ Slack "unexpected"
-        │
-        ▼
-   POST migrate_db
-        │
-        ▼
-   ┌──────────┐     ┌─────────────┐     ┌────────────────────────┐
-   │ Wait 30s │────▶│ Poll Status │────▶│ Migration Result Router│
-   └────▲─────┘     └─────────────┘     └────────┬───────────────┘
-        │ still running                          │
-        └────────────────────────────────────────┤
-                    ✅ UP        ❌ DOWN      ⏱️ >60 polls (~30 min)
-                 Slack success  Slack fail   Slack timeout
+```mermaid
+flowchart TD
+    T([Trigger: webhook / manual]) --> C[Config]
+    C --> CS[Check Status]
+    CS --> SR{Status Router}
+
+    SR -->|DB_MIGRATION_NEEDED| A["⚠️ Slack: migration alert"]
+    SR -->|UP| N["ℹ️ Slack: no migration needed"]
+    SR -->|other / unreachable| U["❓ Slack: unexpected status"]
+
+    A --> M[POST migrate_db]
+    M --> W[Wait 30s]
+    W --> PS[Poll Status]
+    PS --> RR{Migration Result Router}
+
+    RR -->|still running| W
+    RR -->|UP| OK["✅ Slack: migration complete"]
+    RR -->|DOWN| F["❌ Slack: migration failed"]
+    RR -->|"> 60 polls (~30 min)"| TO["⏱️ Slack: timeout"]
 ```
 
 The polling loop is bounded to ~30 minutes (60 checks × 30 s) so it can never loop forever.
