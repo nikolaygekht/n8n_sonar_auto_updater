@@ -1,0 +1,8 @@
+# Real secrets — never commit
+.env
+*.secret
+secrets.*
+
+# Deploy artifact produced from the template + .env (not for committing)
+deploy.workflow.json
+settings.local.json

@@ -1,0 +1,322 @@
+{
+  "name": "SonarQube DB Migration Auto-Updater",
+  "nodes": [
+    {
+      "id": "webhook_trigger",
+      "name": "Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.1,
+      "position": [-100, 0],
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "sonarqube-migrate",
+        "authentication": "headerAuth",
+        "responseMode": "onReceived",
+        "options": {}
+      },
+      "credentials": {
+        "httpHeaderAuth": { "id": "", "name": "SonarQube Webhook Token" }
+      }
+    },
+    {
+      "id": "manual_trigger",
+      "name": "When clicking Test",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [-100, 200],
+      "parameters": {}
+    },
+    {
+      "id": "config",
+      "name": "Config",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [120, 100],
+      "notes": "Edit these two values to point at your SonarQube instance and Slack channel.",
+      "parameters": {
+        "mode": "manual",
+        "assignments": {
+          "assignments": [
+            { "id": "c1", "name": "sonarBaseUrl", "type": "string", "value": "<<SONAR_BASE_URL>>" },
+            { "id": "c2", "name": "slackWebhookUrl", "type": "string", "value": "<<SLACK_WEBHOOK_URL>>" }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "check_status",
+      "name": "Check Status",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.4,
+      "position": [340, 100],
+      "onError": "continueRegularOutput",
+      "parameters": {
+        "url": "={{ $('Config').item.json.sonarBaseUrl }}/api/system/status",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpBasicAuth",
+        "options": {}
+      },
+      "credentials": {
+        "httpBasicAuth": { "id": "", "name": "SonarQube Admin Token" }
+      }
+    },
+    {
+      "id": "status_router",
+      "name": "Status Router",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.4,
+      "position": [560, 100],
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": { "caseSensitive": true, "leftValue": "", "typeValidation": "loose", "version": 2 },
+                "conditions": [
+                  { "leftValue": "={{ $json.status }}", "rightValue": "DB_MIGRATION_NEEDED", "operator": { "type": "string", "operation": "equals" } }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "Migration Needed"
+            },
+            {
+              "conditions": {
+                "options": { "caseSensitive": true, "leftValue": "", "typeValidation": "loose", "version": 2 },
+                "conditions": [
+                  { "leftValue": "={{ $json.status }}", "rightValue": "UP", "operator": { "type": "string", "operation": "equals" } }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "Already Up"
+            }
+          ]
+        },
+        "options": { "fallbackOutput": "extra", "renameFallbackOutput": "Unexpected" }
+      }
+    },
+    {
+      "id": "notify_needed",
+      "name": "Notify: Migration Needed",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.4,
+      "position": [820, -120],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $('Config').item.json.slackWebhookUrl }}",
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ text: ':warning: *SonarQube DB migration required*\\n' + 'Instance: ' + $('Config').item.json.sonarBaseUrl + '\\n' + 'Version: ' + $json.version + '\\n' + 'Status: ' + $json.status + '\\nTriggering migration now…' }) }}",
+        "options": {}
+      }
+    },
+    {
+      "id": "migrate_db",
+      "name": "Migrate DB",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.4,
+      "position": [1040, -120],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $('Config').item.json.sonarBaseUrl }}/api/system/migrate_db",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpBasicAuth",
+        "options": {}
+      },
+      "credentials": {
+        "httpBasicAuth": { "id": "", "name": "SonarQube Admin Token" }
+      }
+    },
+    {
+      "id": "wait",
+      "name": "Wait 30s",
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [1260, -120],
+      "webhookId": "sonar-migrate-wait",
+      "parameters": { "amount": 30, "unit": "seconds" }
+    },
+    {
+      "id": "poll_status",
+      "name": "Poll Status",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.4,
+      "position": [1480, -120],
+      "onError": "continueRegularOutput",
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000,
+      "parameters": {
+        "url": "={{ $('Config').item.json.sonarBaseUrl }}/api/system/status",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpBasicAuth",
+        "options": {}
+      },
+      "credentials": {
+        "httpBasicAuth": { "id": "", "name": "SonarQube Admin Token" }
+      }
+    },
+    {
+      "id": "result_router",
+      "name": "Migration Result Router",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.4,
+      "position": [1700, -120],
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": { "caseSensitive": true, "leftValue": "", "typeValidation": "loose", "version": 2 },
+                "conditions": [
+                  { "leftValue": "={{ $json.status }}", "rightValue": "UP", "operator": { "type": "string", "operation": "equals" } }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "Done"
+            },
+            {
+              "conditions": {
+                "options": { "caseSensitive": true, "leftValue": "", "typeValidation": "loose", "version": 2 },
+                "conditions": [
+                  { "leftValue": "={{ $json.status }}", "rightValue": "DOWN", "operator": { "type": "string", "operation": "equals" } }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "Failed"
+            },
+            {
+              "conditions": {
+                "options": { "caseSensitive": true, "leftValue": "", "typeValidation": "loose", "version": 2 },
+                "conditions": [
+                  { "leftValue": "={{ $runIndex }}", "rightValue": 60, "operator": { "type": "number", "operation": "gte" } }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "Timeout"
+            }
+          ]
+        },
+        "options": { "fallbackOutput": "extra", "renameFallbackOutput": "Still Running" }
+      }
+    },
+    {
+      "id": "notify_success",
+      "name": "Notify: Success",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.4,
+      "position": [1960, -320],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $('Config').item.json.slackWebhookUrl }}",
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ text: ':white_check_mark: *SonarQube migration complete*\\n' + 'Instance: ' + $('Config').item.json.sonarBaseUrl + '\\n' + 'Version: ' + $json.version + '\\n' + 'Status: ' + $json.status + ' — instance is back online.' }) }}",
+        "options": {}
+      }
+    },
+    {
+      "id": "notify_failure",
+      "name": "Notify: Failure",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.4,
+      "position": [1960, -120],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $('Config').item.json.slackWebhookUrl }}",
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ text: ':x: *SonarQube migration FAILED*\\n' + 'Instance: ' + $('Config').item.json.sonarBaseUrl + '\\n' + 'Status: ' + $json.status + '\\nCheck the SonarQube server logs.' }) }}",
+        "options": {}
+      }
+    },
+    {
+      "id": "notify_timeout",
+      "name": "Notify: Timeout",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.4,
+      "position": [1960, 80],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $('Config').item.json.slackWebhookUrl }}",
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ text: ':hourglass: *SonarQube migration still running*\\n' + 'Instance: ' + $('Config').item.json.sonarBaseUrl + '\\n' + 'Last status: ' + $json.status + '\\nMigration has run longer than the 30-minute watch window — please check manually.' }) }}",
+        "options": {}
+      }
+    },
+    {
+      "id": "notify_unexpected",
+      "name": "Notify: Unexpected Status",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.4,
+      "position": [820, 280],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $('Config').item.json.slackWebhookUrl }}",
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ text: ':grey_question: *SonarQube unexpected status*\\n' + 'Instance: ' + $('Config').item.json.sonarBaseUrl + '\\n' + 'Status: ' + ($json.status || 'unreachable') + '\\nNo migration was triggered.' }) }}",
+        "options": {}
+      }
+    },
+    {
+      "id": "notify_up",
+      "name": "Notify: No Migration Needed",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.4,
+      "position": [820, 100],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $('Config').item.json.slackWebhookUrl }}",
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ text: ':information_source: *SonarQube check — no migration needed*\\n' + 'Instance: ' + $('Config').item.json.sonarBaseUrl + '\\n' + 'Version: ' + $json.version + '\\n' + 'Status: ' + $json.status + ' (already UP)' }) }}",
+        "options": {}
+      }
+    }
+  ],
+  "connections": {
+    "Webhook": { "main": [[{ "node": "Config", "type": "main", "index": 0 }]] },
+    "When clicking Test": { "main": [[{ "node": "Config", "type": "main", "index": 0 }]] },
+    "Config": { "main": [[{ "node": "Check Status", "type": "main", "index": 0 }]] },
+    "Check Status": { "main": [[{ "node": "Status Router", "type": "main", "index": 0 }]] },
+    "Status Router": {
+      "main": [
+        [{ "node": "Notify: Migration Needed", "type": "main", "index": 0 }],
+        [{ "node": "Notify: No Migration Needed", "type": "main", "index": 0 }],
+        [{ "node": "Notify: Unexpected Status", "type": "main", "index": 0 }]
+      ]
+    },
+    "Notify: Migration Needed": { "main": [[{ "node": "Migrate DB", "type": "main", "index": 0 }]] },
+    "Migrate DB": { "main": [[{ "node": "Wait 30s", "type": "main", "index": 0 }]] },
+    "Wait 30s": { "main": [[{ "node": "Poll Status", "type": "main", "index": 0 }]] },
+    "Poll Status": { "main": [[{ "node": "Migration Result Router", "type": "main", "index": 0 }]] },
+    "Migration Result Router": {
+      "main": [
+        [{ "node": "Notify: Success", "type": "main", "index": 0 }],
+        [{ "node": "Notify: Failure", "type": "main", "index": 0 }],
+        [{ "node": "Notify: Timeout", "type": "main", "index": 0 }],
+        [{ "node": "Wait 30s", "type": "main", "index": 0 }]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "saveDataErrorExecution": "all",
+    "saveDataSuccessExecution": "all",
+    "saveManualExecutions": true,
+    "saveExecutionProgress": true
+  }
+}
