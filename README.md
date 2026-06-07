@@ -55,11 +55,17 @@ The polling loop is bounded to ~30 minutes (60 checks × 30 s) so it can never l
 
 ## Prerequisites
 
-- A running **n8n** instance reachable from your SonarQube host's network.
+- A running **n8n** instance.
 - A **SonarQube** instance and an **admin user token**
   (SonarQube → *My Account → Security → Generate Token*, type *User*).
 - A **Slack Incoming Webhook** URL
   (Slack → *Apps → Incoming Webhooks → Add to a channel*).
+- **Network connectivity, in both directions:**
+  - **n8n must reach SonarQube's API** — the workflow polls `/api/system/status` and
+    calls `/api/system/migrate_db`. This is the main requirement (e.g. n8n and SonarQube
+    on the same LAN/VPN, or SonarQube exposed to n8n).
+  - **Whatever triggers the workflow must reach the n8n webhook URL** — e.g. the cron job
+    on the SonarQube host curls `https://<your-n8n-host>/webhook/sonarqube-migrate`.
 
 ## Setup
 
