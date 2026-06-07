@@ -73,13 +73,14 @@ The polling loop is bounded to ~30 minutes (60 checks × 30 s) so it can never l
 
 ```bash
 cp .env.template .env
-# edit .env and fill in the four values
+# edit .env and fill in the values
 ```
 
 `.env` is gitignored — it never gets committed. It holds:
 
 | Key | Used for |
 |---|---|
+| `N8N_BASE_URL` | your n8n instance base URL; webhook = `N8N_BASE_URL/webhook/sonarqube-migrate` |
 | `SONAR_BASE_URL` | SonarQube base URL, e.g. `http://sonarqube-host:9000` (no trailing slash) |
 | `SLACK_WEBHOOK_URL` | Slack Incoming Webhook URL |
 | `SONAR_ADMIN_TOKEN` | SonarQube admin token |
